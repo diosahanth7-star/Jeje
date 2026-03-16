@@ -1,0 +1,75 @@
+const express = require("express");
+const fileUpload = require("express-fileupload");
+const cors = require("cors");
+const mysql = require("mysql2");
+const path = require("path");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(fileUpload());
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+const PORT = process.env.PORT || 3000;
+
+// Configuración de MySQL
+const db = mysql.createConnection({
+  host: "localhost", // o la IP de tu MySQL en la nube
+  user: "root",
+  password: "",      // tu password
+  database: "moonvideo"
+});
+
+db.connect(err => {
+  if (err) throw err;
+  console.log("MySQL conectado");
+});
+
+// Ruta para listar videos
+app.get("/videos", (req, res) => {
+  db.query("SELECT * FROM videos", (err, results) => {
+    if (err) return res.status(500).json({error: err});
+    res.json(results);
+  });
+});
+
+// Ruta para subir video
+app.post("/upload", (req, res) => {
+  if (!req.files || !req.files.video || !req.files.thumbnail) {
+    return res.status(400).json({error: "Video o miniatura faltante"});
+  }
+
+  const video = req.files.video;
+  const thumbnail = req.files.thumbnail;
+  const { title, description } = req.body;
+
+  // Guardar archivos
+  const videoPath = path.join(__dirname, "uploads/videos", Date.now() + "_" + video.name);
+  const thumbPath = path.join(__dirname, "uploads/thumbnails", Date.now() + "_" + thumbnail.name);
+
+  video.mv(videoPath, err => {
+    if (err) return res.status(500).json({error: err});
+
+    thumbnail.mv(thumbPath, err => {
+      if (err) return res.status(500).json({error: err});
+
+      // Guardar en base de datos
+      db.query(
+        "INSERT INTO videos (title, description, thumbnail, video, user_id) VALUES (?,?,?,?,?)",
+        [title, description, path.basename(thumbPath), path.basename(videoPath), 1],
+        (err) => {
+          if (err) return res.status(500).json({error: err});
+          res.json({success: true});
+        }
+      );
+
+    });
+  });
+});
+
+// Servir frontend si quieres backend + frontend en el mismo servidor
+app.use(express.static("public"));
+
+app.listen(PORT, () => {
+  console.log(`MoonVideo backend corriendo en puerto ${PORT}`);
+});
